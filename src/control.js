@@ -445,6 +445,15 @@ function bindControls() {
       return;
     }
 
+    // Arrows keep native navigation in editable/native controls, even with reading follow on.
+    // Limit this guard to arrows: the other shortcut contracts are unchanged by this prototype.
+    if (event.code.startsWith("Arrow") && (
+      event.target.matches?.("input, textarea, select") ||
+      event.target.isContentEditable || event.target.closest?.("dialog")
+    )) {
+      return;
+    }
+
     if (
       event.target === els.scriptSearchInput ||
       (event.target === els.scriptText && !state.currentWordHighlight)
@@ -462,19 +471,19 @@ function bindControls() {
         sendCommand(isPlaying || isCountingDown ? "pause" : "countdownPlay");
       }
     }
-    if (event.code === "ArrowLeft") {
+    if (event.code === "ArrowUp") {
       event.preventDefault();
       sendCommand("backward");
     }
-    if (event.code === "ArrowRight") {
+    if (event.code === "ArrowDown") {
       event.preventDefault();
       sendCommand("forward");
     }
-    if (event.code === "ArrowUp") {
+    if (event.code === "ArrowRight") {
       event.preventDefault();
       changeSpeed(event.shiftKey ? 0.5 : 0.1);
     }
-    if (event.code === "ArrowDown") {
+    if (event.code === "ArrowLeft") {
       event.preventDefault();
       changeSpeed(event.shiftKey ? -0.5 : -0.1);
     }

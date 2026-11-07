@@ -1512,3 +1512,11 @@ output {
     text-align: left;
   }
 }
+
+/* Local review prototype: grow preview only where the editor retains useful width.
+   Below 1100px preserve the existing narrow-window layout, not a global redesign. */
+@media (min-width: 1100px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr) clamp(360px, 28vw, 400px);
+  }
+}
