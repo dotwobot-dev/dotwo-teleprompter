@@ -90,7 +90,7 @@ window.teleprompter.onCommand((command) => {
   }
   if (commandType === "section") {
     stopCountdown();
-    jumpToSection(Number(command.index));
+    jumpToSection(command.index);
     lastParagraphJump = null;
   }
   if (commandType === "cursor") {
@@ -303,20 +303,18 @@ function renderText(text) {
   const paragraphs = getPromptBlocks(text);
   const safeParagraphs = paragraphs.length > 0 ? paragraphs : [""];
   const wordContext = { count: 0 };
-  let sectionIndex = 0;
 
   safeParagraphs.forEach((paragraph) => {
     const textValue = typeof paragraph === "string" ? paragraph : paragraph.text;
-    const section = parseSectionParagraph(textValue);
+    const isSection = Number.isInteger(paragraph.sectionIndex);
     const block = document.createElement("p");
-    block.className = section ? "paragraph section-heading" : "paragraph";
-    renderInlineText(block, section ? section.text : textValue, paragraph.cues || [], wordContext);
+    block.className = isSection ? "paragraph section-heading" : "paragraph";
+    renderInlineText(block, textValue, paragraph.cues || [], wordContext);
     block.dataset.sourceStart = String(paragraph.start || 0);
     block.dataset.sourceEnd = String(paragraph.end || 0);
 
-    if (section) {
-      block.dataset.sectionIndex = String(sectionIndex);
-      sectionIndex += 1;
+    if (isSection) {
+      block.dataset.sectionIndex = String(paragraph.sectionIndex);
     }
 
     fragment.append(block);
@@ -330,19 +328,19 @@ function renderText(text) {
 function getPromptBlocks(text) {
   const blocks = [];
   const pendingCues = [];
-  const normalizedText = String(text || "");
-  const paragraphPattern = /\S[\s\S]*?(?=\n\s*\n|$)/gu;
-  let match;
-
-  while ((match = paragraphPattern.exec(normalizedText)) !== null) {
-    const parsed = parsePromptParagraph(match[0]);
+  for (const source of window.scriptNavigation.getBlocks(text)) {
+    // A heading title beginning with // is not an operator comment.
+    const parsed = Number.isInteger(source.sectionIndex)
+      ? parseCueMarkup(source.text)
+      : parsePromptParagraph(source.text);
     const value = parsed.text.trim();
 
-    if (value) {
+    if (value || Number.isInteger(source.sectionIndex)) {
       blocks.push({
         text: value,
-        start: match.index,
-        end: match.index + match[0].length,
+        start: source.start,
+        end: source.end,
+        sectionIndex: source.sectionIndex,
         cues: [
           ...pendingCues.splice(0).map((cue) => ({ ...cue, index: 0 })),
           ...parsed.cues
@@ -575,18 +573,6 @@ function getMarkerScrollTarget(marker, paddingTop) {
   return Math.max(0, markerTop - paddingTop);
 }
 
-function parseSectionParagraph(paragraph) {
-  const [firstLine, ...restLines] = paragraph.split("\n");
-  const match = firstLine.match(/^\s{0,3}#{1,3}\s+(.+?)\s*$/u);
-
-  if (!match) {
-    return null;
-  }
-
-  const text = [match[1].trim(), ...restLines].join("\n").trim();
-  return { text };
-}
-
 function jumpParagraph(direction) {
   const targets = getParagraphTargets();
   const now = performance.now();
@@ -632,7 +618,9 @@ function jumpToNearestParagraph(targetScroll) {
 }
 
 function jumpToSection(sectionIndex) {
-  if (!Number.isFinite(sectionIndex)) {
+  if (sectionIndex == null || (typeof sectionIndex === "string" && !sectionIndex.trim())) return;
+  sectionIndex = Number(sectionIndex);
+  if (!Number.isInteger(sectionIndex) || sectionIndex < 0) {
     return;
   }
 

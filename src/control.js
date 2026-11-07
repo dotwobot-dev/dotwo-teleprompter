@@ -1215,6 +1215,7 @@ function renderSearchControls() {
 }
 
 function getSelectedSection() {
+  if (els.sectionSelect.value === "") return null;
   const sectionIndex = Number(els.sectionSelect.value);
 
   if (!Number.isFinite(sectionIndex)) {
@@ -1231,7 +1232,7 @@ function jumpToSelectedSectionInControl() {
     return;
   }
 
-  focusScriptPosition(section.sourceIndex || 0);
+  focusScriptPosition(window.scriptNavigation.toEditorIndex(state.text, section.sourceIndex, els.scriptText.value));
   setScriptStatus(`Control en sección: ${section.title}`);
 }
 
@@ -1246,13 +1247,14 @@ function jumpToSelectedSectionInPrompter() {
 }
 
 function getSelectedMarkIndex() {
+  if (els.markSelect.value === "") return null;
   const markIndex = Number(els.markSelect.value);
 
   if (!Number.isFinite(markIndex)) {
     return null;
   }
 
-  return markIndex;
+  return scriptMarks.some((mark) => mark.index === markIndex) ? markIndex : null;
 }
 
 function jumpToSelectedMarkInControl() {
@@ -1806,22 +1808,7 @@ function formatMarkupSummary(report) {
 }
 
 function extractSections(text) {
-  const sections = [];
-  const normalizedText = normalizeLineEndings(text);
-  const sectionPattern = /(^|\n)\s{0,3}#{1,3}\s+(.+?)\s*(?=\n|$)/gu;
-  let index = 0;
-  let match;
-
-  while ((match = sectionPattern.exec(normalizedText)) !== null) {
-    sections.push({
-      index,
-      sourceIndex: match.index + (match[1] ? 1 : 0),
-      title: match[2].trim()
-    });
-    index += 1;
-  }
-
-  return sections;
+  return window.scriptNavigation.getSections(text);
 }
 
 function extractScriptMarks(text) {
