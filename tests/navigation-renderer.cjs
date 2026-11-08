@@ -1,4 +1,4 @@
-// Usage: PLAYWRIGHT_MODULE=/existing/playwright node tests/navigation-renderer.cjs [source-root] [evidence-dir] [--baseline]
+// Usage: PLAYWRIGHT_MODULE=/existing/playwright node tests/navigation-renderer.cjs [source-root] [evidence-dir] [--baseline | --integration]
 // Real HTML/JS renderers; serialized simulated IPC. No Electron/main/preload/native claim.
 // Uso: node diagnose.cjs. Renderizadores originales; IPC simulado, sin Electron ni cambios de producto.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -6,14 +6,14 @@ const fs=require('node:fs');const path=require('node:path');const assert=require
 const root=path.resolve(process.argv[2] || path.join(__dirname,'..'));
 const out=path.resolve(process.argv[3] || path.join(root,'tmp/navigation'));fs.mkdirSync(out,{recursive:true});
 const baseline=process.argv.includes('--baseline');
-(async()=>{const browser=await chromium.launch({headless:true});const context=await browser.newContext({viewport:{width:1440,height:900}});const traces=[],results=[],errors=[];let control,talent;let queue=Promise.resolve();
+(async()=>{const browser=await chromium.launch({headless:true});const context=await browser.newContext({viewport:{width:1440,height:900}});const traces=[],results=[],errors=[];let control,talent,previewFrame;let queue=Promise.resolve();
 try{
 await context.route(/^https?:/,r=>r.abort());
 await context.exposeBinding('labBridge',({page},method,payload)=>{
  if(method==='listScreens')return [{id:1,label:'LAB synthetic',size:{width:1440,height:900}}];
  if(method==='getVersion')return '0.2.1-beta.1';
  if(method==='checkForUpdate')return {status:'unavailable'};
- if(method==='capturePreview')return {status:'unavailable'};
+ if(method==='capturePreview')return previewFrame?{status:'ready',frame:previewFrame,width:1440,height:900}:{status:'unavailable'};
  if(method==='openPrompter')return true;
  if(method==='closePrompter')return true;
  if(method==='setState'||method==='sendCommand'||method==='sendRuntime'){
@@ -125,6 +125,80 @@ else{
  assert.equal(await talent.locator('#cueOverlay').textContent(),'CAM 3');
  await record('cue-only-heading-retains-destination',{});
 }
+// Cross-candidate sequence: same section source, native editor focus, global arrows and preview.
+// Optional so the inherited seven-fixture section suite remains independently reproducible.
+if(process.argv.includes('--integration')){
+ assert(!baseline, 'integration requires the combined candidate');
+ const countCommands=()=>traces.filter(t=>t.method==='sendCommand').length;
+ await control.evaluate(()=>window.addEventListener('keydown',e=>window.integrationKey={key:e.key,prevented:e.defaultPrevented,target:e.target.id}));
+ for(const width of [1440,1180]){
+  await control.setViewportSize({width,height:width===1440?900:820});
+  for(const name of ['mixed','CRLF-session','consecutive-and-cues']){
+   const item=fixtures.find(f=>f.name===name);
+   if(item.mode==='state'){await control.evaluate(text=>updateState({text,followCursor:false,currentWordHighlight:false}),item.text);await settle();}
+   else await fixture(item.text);
+   const original=await control.evaluate(()=>state.text);
+   for(const readingHighlight of [false,true]){
+    await control.evaluate(flag=>updateState({currentWordHighlight:flag,speed:2.2}),readingHighlight);await settle();
+    await control.locator('#sectionSelect').selectOption('1');
+    await control.locator('#jumpSectionPrompter').click();await settle();
+    const atSection=await talent.evaluate(()=>scrollY);
+    assert(atSection>0);
+    await control.locator('#jumpSectionControl').click();await settle();
+    assert.equal(await control.evaluate(()=>document.activeElement.id),'scriptText');
+    const initialCaret=await control.locator('#scriptText').evaluate(e=>e.selectionStart);
+    const n=countCommands();await control.keyboard.press('Shift+ArrowRight');await settle();
+    const selection=await control.locator('#scriptText').evaluate(e=>({start:e.selectionStart,end:e.selectionEnd}));
+    const keyEvent=await control.evaluate(()=>integrationKey);
+    assert.deepEqual(keyEvent,{key:'ArrowRight',prevented:false,target:'scriptText'});
+    if(!readingHighlight){assert.equal(selection.start,initialCaret);assert.equal(selection.end,initialCaret+1);}
+    assert.equal(countCommands(),n);assert.equal(await control.evaluate(()=>state.speed),2.2);
+    assert.equal(await talent.evaluate(()=>scrollY),atSection);
+    // Native SELECT arrows are not intercepted; exact popup behavior is platform-owned.
+    await control.locator('#sectionSelect').focus();await control.keyboard.press('ArrowDown');await settle();
+    assert.deepEqual(await control.evaluate(()=>integrationKey),{key:'ArrowDown',prevented:false,target:'sectionSelect'});
+    await control.keyboard.press('Escape');
+    assert.equal(countCommands(),n);assert.equal(await control.evaluate(()=>state.speed),2.2);
+    // Return to the same section after native editing, then global arrows act on Talento.
+    await control.locator('#sectionSelect').selectOption('1');await control.locator('#jumpSectionPrompter').click();await settle();
+    await control.evaluate(()=>document.activeElement.blur());
+    let offset=await talent.evaluate(()=>scrollY);
+    await control.keyboard.press('ArrowDown');await settle();let afterForward=await talent.evaluate(()=>scrollY);assert(afterForward>offset);
+    await control.evaluate(()=>document.activeElement.blur());await control.keyboard.press('ArrowUp');await settle();let afterBackward=await talent.evaluate(()=>scrollY);assert(afterBackward<afterForward);
+    assert.equal(await control.evaluate(()=>state.speed),2.2);
+    const atSpeed=countCommands();await control.evaluate(()=>document.activeElement.blur());await control.keyboard.press('ArrowRight');await settle();await control.evaluate(()=>document.activeElement.blur());await control.keyboard.press('Shift+ArrowLeft');await settle();
+    assert(Math.abs(await control.evaluate(()=>state.speed)-1.8)<1e-8);assert.equal(countCommands(),atSpeed);
+    assert.equal(await control.evaluate(()=>state.text),original);
+    // Reading-follow is intentionally read-only; return to rehearsal editing before mutation.
+    assert.equal(await control.locator('#scriptText').evaluate(e=>e.readOnly),readingHighlight);
+    await control.evaluate(()=>updateState({currentWordHighlight:false}));await settle();
+    // A real edit after section focus must refresh the shared map on both sides.
+    await control.locator('#scriptText').fill(await control.locator('#scriptText').inputValue()+'\n\n### INTEGRACION\nFin.');await settle();
+    assert.equal(await control.locator('#sectionSelect option').last().textContent(),'INTEGRACION');
+    assert.equal(await talent.locator('[data-section-index]').last().textContent(),'INTEGRACION');
+    await record(`integration-${width}-${name}-reading-${readingHighlight}`,{atSection,initialCaret,selection,keyEvent,afterForward,afterBackward,speed:await control.evaluate(()=>state.speed)});
+    // Restore exact source (including CRLF/BOM) before next reading mode.
+    await control.evaluate(text=>updateState({text,currentWordHighlight:false}),original);await settle();
+   }
+   if(name==='mixed'){
+    await control.locator('#sectionSelect').selectOption('2');await control.locator('#jumpSectionPrompter').click();await settle();
+    previewFrame='data:image/png;base64,'+(await talent.screenshot({path:path.join(out,`integration-talent-${width}.png`)})).toString('base64');
+    await control.evaluate(()=>restartPrompterPreview());await control.waitForFunction(()=>!document.querySelector('#talentPreviewImage').hidden);
+    await control.screenshot({path:path.join(out,`integration-control-${width}.png`)});
+    const preview=await control.locator('.talent-preview-viewport').boundingBox();assert.equal(preview.width,width===1440?360:324);
+    await record(`integration-preview-${width}`,{preview,kind:'Frozen actual Chromium Talento frame; simulated IPC, not native capture'});
+   }
+   // Writing-follow keeps section/mark jumps disabled; native arrows are not global transport.
+   await control.evaluate(()=>updateState({followCursor:true,currentWordHighlight:false,speed:2.2}));await settle();
+   for(const id of ['jumpSectionControl','jumpSectionPrompter','jumpMarkControl','jumpMarkPrompter'])assert(await control.locator('#'+id).isDisabled());
+   await control.locator('#scriptText').focus();const n=countCommands();await control.keyboard.press('ArrowRight');await settle();
+   assert.equal(countCommands(),n);assert.equal(await control.evaluate(()=>state.speed),2.2);
+   await record(`integration-writing-follow-${width}-${name}`,{});
+   await control.evaluate(()=>updateState({followCursor:false}));await settle();
+  }
+ }
+}
+
 assert.deepEqual(errors,[]);
 fs.writeFileSync(path.join(out,'results.json'),JSON.stringify({runtime:{browser:browser.version(),platform:process.platform,arch:process.arch,node:process.version},baseline,checks,results,errors},null,2));
 }finally{fs.writeFileSync(path.join(out,'bridge-trace.json'),JSON.stringify(traces,null,2));await browser.close();}
