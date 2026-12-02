@@ -1,6 +1,6 @@
 {
   "name": "dotwo-teleprompter",
-  "version": "0.2.1-beta.1",
+  "version": "0.2.1-beta.2",
   "description": "Desktop teleprompter app with separate control and prompter windows.",
   "author": "Domingo Moreno / DoTwo",
   "license": "Apache-2.0",

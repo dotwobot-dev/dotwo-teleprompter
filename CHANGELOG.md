@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1-beta.2 - Candidato local, sin publicar
+
+- Candidato trazable a la integración aceptada `1a8e5256`: navegación de secciones compartida entre Control/Talento, flechas fuera de controles editables y preview ajustado para lectura/edición. No añade funcionalidades respecto a esa fuente.
+- La validación nativa local aceptada conserva cuatro casos anteriores y el cierre de Talento/retorno a Control con `Cmd+Esc` observado el 28/11. No certifica portátil M1, Intel High Sierra, updater ni una corrección de velocidad.
+- Solo versionado, notas y preparación de paquetes; no hay binarios nuevos, firma/notarización de esta versión ni beta disponible. Variantes modernas macOS 12+ y excepción legacy Intel 10.13 existentes, sin ampliar soporte.
+
 ## 0.2.1-beta.1 - Prerelease de pruebas
 
 - Comprobación discreta de versiones en GitHub, con aviso y descarga manual del DMG compatible con la arquitectura y macOS. Las versiones de prueba tienen selector independiente; no hay instalación ni reinicio automáticos.
