@@ -4,6 +4,7 @@ const os = require("node:os");
 const { createHash } = require("node:crypto");
 const { run, checkSigning, notaryArgs } = require("./macos-signing");
 const packageInfo = require("../package.json");
+const { prepareProductionApp, payloadGate, auditAsar } = require("./payload-runtime.cjs");
 
 const root = path.resolve(__dirname, "..");
 const variants = {
@@ -26,6 +27,8 @@ function buildConfig(name, output, signing) {
     ...packageInfo.build,
     electronVersion: variant.electronVersion,
     forceCodeSigning: true,
+    npmRebuild: false, // Staging rejects native modules until a target-specific rebuild is reviewed.
+    afterPack: payloadGate(path.join(output, "payload-gate.json"), { platform: "darwin", arch: variant.arch, expected: packageInfo }),
     artifactName: `DoTwo-Teleprompter-${packageInfo.version}-${name}.\${ext}`,
     directories: { ...packageInfo.build.directories, output },
     mac: {
@@ -171,6 +174,8 @@ async function finishCandidate(output, manifest, signing) {
   const appPath = path.join(output, manifest.arch === "arm64" ? "mac-arm64" : "mac", `${packageInfo.build.productName}.app`);
   manifest.notarizations ||= {};
   try {
+    // Read-only revalidation also blocks resuming an old, signed but incomplete payload.
+    await auditAsar(path.join(appPath, "Contents", "Resources", "app.asar"), { platform: "darwin", arch: manifest.arch, expected: packageInfo });
     const codeHash = verifyApplicationSignature(appPath, signing);
     if (manifest.appCodeHash !== codeHash) throw new Error("The signed app changed since submission; refusing to reuse its ticket.");
     const submissionZip = path.join(output, "application-for-notarization.zip");
@@ -255,11 +260,15 @@ async function release(name, sessionDirectory, signing) {
   try {
     process.stdout.write(`==> ${name}: Electron ${variants[name].electronVersion}, macOS ${variants[name].minimumSystemVersion}+\n`);
     if (variants[name].legacy) process.stdout.write("WARNING: Electron 26 is unsupported; this is an internal legacy compatibility build.\n");
+    const stage = await prepareProductionApp(root, path.join(output, "packaging-app"), { platform: "darwin", arch: variants[name].arch });
+    const config = buildConfig(name, output, signing);
+    config.directories.app = stage.directory;
+    config.directories.buildResources = path.join(root, "build");
     await build({
       projectDir: root,
       publish: "never",
       targets: Platform.MAC.createTarget(["dir"], Arch[variants[name].arch]),
-      config: buildConfig(name, output, signing)
+      config
     });
     const appPath = path.join(output, variants[name].arch === "arm64" ? "mac-arm64" : "mac", `${packageInfo.build.productName}.app`);
     manifest.appCodeHash = verifyApplicationSignature(appPath, signing);
